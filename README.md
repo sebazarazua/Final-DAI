@@ -1,12 +1,15 @@
-# Robot Operations Monitor — Base del examen final DAI
+# Robot Operations Monitor — Final práctico de DAI
 
 Proyecto adaptado de **Jornadas** (`android.zip`) con el mismo Gradle Wrapper, AGP, Kotlin, compilador Compose, SDK y conjunto de dependencias. Se reemplazó el caso de jornadas por supervisión de robots y se cambió el identificador de aplicación para no sobrescribir Jornadas en el dispositivo. Se configuró Release con minificación para mantener la concordancia con la defensa escrita.
 
 ## Abrir y ejecutar
 
-1. Descomprimir en una carpeta nueva y abrir esta carpeta (`RobotOperationsMonitor`) en Android Studio.
-2. Seleccionar JDK 17 en Gradle JDK. Android SDK 34 debe estar instalado.
-3. Sincronizar Gradle y ejecutar `app` en el emulador/dispositivo. El Wrapper ya está incluido; no ejecutar scripts de instalación ni actualizar versiones.
+1. Abrir la carpeta del proyecto en Android Studio.
+2. Seleccionar JDK 17 para Gradle y tener instalado Android SDK 34.
+3. Sincronizar Gradle y ejecutar `app` en el emulador o dispositivo.
+
+Desde la terminal, `./gradlew :app:assembleDebug` genera el APK en
+`app/build/outputs/apk/debug/app-debug.apk`. En Windows se usa `gradlew.bat`.
 
 
 | Componente | Versión conservada de Jornadas |
@@ -22,7 +25,7 @@ Proyecto adaptado de **Jornadas** (`android.zip`) con el mismo Gradle Wrapper, A
 | compileSdk / targetSdk | 34 / 34 |
 | minSdk / JDK | 26 / 17 |
 
-No se agregaron dependencias directas nuevas. OkHttp y Gson se utilizan a través de las dependencias transitivas ya presentes en Jornadas. Para el ViewModel se puede usar `by viewModels()` de Activity, como en el proyecto anterior.
+OkHttp y Gson se utilizan a través de las dependencias transitivas del proyecto base.
 
 ## Fuentes de datos
 
@@ -32,11 +35,13 @@ No se agregaron dependencias directas nuevas. OkHttp y Gson se utilizan a travé
 
 El GET público es complementario; las cuatro consignas se pueden resolver íntegramente sin conexión después del build. Si la red del aula falla, configurar `operatorSource` en `MOCK`. Las dependencias deben estar cacheadas por separado de la conectividad en ejecución.
 
-## Código inicial
+## Flujo de datos
 
-`MainActivity.kt` concentra el estado y las consultas: esta deficiencia es deliberada. `local/RobotDatabase.kt` contiene la Entity, DAO y Database sin integración. `remote/` contiene interfaces y clientes Retrofit. `mock/` proporciona los escenarios de laboratorio, que no deben alterarse para simular resultados correctos. No existe panel de escenarios: se configura por JSON. La tarea se describe en `CONSIGNA.md`.
+- `RobotScreen` muestra el estado que `MainActivity` recolecta con `collectAsStateWithLifecycle()` y comunica las acciones al ViewModel.
+- `RobotViewModel` inicia la carga una vez por instancia, combina la flota de Room con la búsqueda y el filtro, y conserva el estado de las solicitudes durante las recreaciones de la actividad.
+- `RobotRepository` consulta Retrofit. Ante un GET exitoso sustituye toda la flota en una transacción de Room. La pantalla observa esa tabla, de modo que un fallo de consulta deja disponibles los datos previos.
+- Antes de cada POST, el ViewModel reserva el ID y valida las reglas contra la última telemetría almacenada. El reloj actualiza el bloqueo en pantalla aunque el usuario no pulse **Actualizar**.
 
-El estado crítico, el filtrado, la persistencia, el aislamiento de capas y las reglas de operación son trabajo del estudiante. No se proporciona una solución.
 
 ## Configurar el mock sin interfaz de pruebas
 
@@ -51,4 +56,23 @@ El archivo por defecto es `app/src/main/assets/mock_config.json`. Para cambiarlo
 ```
 
 `fetchMode`: NORMAL, LOW_BATTERY, RECOVERED, THRESHOLD, WORKING, EMPTY, HTTP_ERROR, TIMEOUT, STALE o CUSTOM. `operationMode`: ACCEPTED, REJECTED, TIMEOUT. `operatorSource`: PUBLIC o MOCK. Los valores son sensibles a mayúsculas. En CUSTOM, `robots` es una lista de objetos con `id`, `name`, `sector`, `battery`, `status`, `ageSeconds`; ver `escenarios/custom.json`. `ageSeconds` es relativo al momento de la consulta, no un timestamp absoluto. Los datos inválidos producen un error, nunca se reemplazan silenciosamente por el escenario normal. Los presets conservan las flotas de los exámenes.
+
+### Demostración en Debug
+
+Con la app instalada y abierta al menos una vez, cargá un escenario desde la raíz del proyecto y pulsá **Actualizar**. Para macOS o Linux, con `adb` en el PATH:
+
+```sh
+adb shell -T "run-as ar.edu.dai.robotmonitor sh -c 'mkdir -p files && cat > files/mock_config.json.tmp && mv files/mock_config.json.tmp files/mock_config.json'" < escenarios/normal.json
+```
+
+En PowerShell, el comando equivalente es `./cambiar-mock.ps1 -Archivo escenarios/normal.json`. Para observar las llamadas, usá `adb logcat -s RobotMock:I`.
+
+| Escenario | Qué comprobar |
+| --- | --- |
+| `normal`, `low_battery`, `recovered`, `threshold` | En **Críticos** aparecen respectivamente R02 y R03, los tres robots, R01 y R02, y solo R03. El filtro sigue seleccionado tras rotar. En `threshold`, R02 está al 20% y puede operar con telemetría vigente. |
+| `working`, `stale` | R01 queda bloqueado por estado WORKING o por telemetría vencida. En `normal`, dejá pasar 30 s desde la muestra para ver el bloqueo sin volver a consultar. |
+| `http_error`, `timeout` | Después de cargar `normal`, ambos errores conservan la flota. Cerrá el proceso con `adb shell am force-stop ar.edu.dai.robotmonitor` y abrí la app con el escenario de error instalado para comprobar la persistencia. |
+| `empty` | El GET exitoso confirma la flota vacía y elimina las filas anteriores de Room. Una consulta posterior con error debe indicar que no hay robots almacenados. |
+| `normal`, `operation_rejected`, `operation_timeout` | Tras actualizar, solicitá una operación para R01. Comprobá en curso y luego aceptación, rechazo o resultado desconocido. Pulsá dos veces seguidas y verificá un solo POST. Enviá la app a segundo plano y volvé para ver el resultado. |
+| `operator_mock` | Pulsá **Consultar operador** y verificá que la ficha diga **Mock local**. |
 

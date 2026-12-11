@@ -12,7 +12,6 @@ import androidx.room.Room
 import androidx.room.RoomDatabase
 import kotlinx.coroutines.flow.Flow
 
-// Infraestructura disponible, todavía no integrada en la aplicación inicial.
 @Entity(tableName = "robots")
 data class RobotEntity(
     @PrimaryKey val id: String,
@@ -27,6 +26,9 @@ data class RobotEntity(
 interface RobotDao {
     @Query("SELECT * FROM robots ORDER BY id")
     fun observarTodos(): Flow<List<RobotEntity>>
+
+    @Query("SELECT * FROM robots WHERE id = :id")
+    suspend fun buscar(id: String): RobotEntity?
 
     @Query("DELETE FROM robots")
     suspend fun eliminarTodos()
